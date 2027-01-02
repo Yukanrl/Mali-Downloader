@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private var nombreElegido = ""
     private lateinit var mp3: Selector
     private lateinit var elegir: Button
+    private lateinit var tiempo: TextView
     private lateinit var formato: Selector
     private lateinit var titulo: TextView
     private lateinit var calidad: Selector
@@ -130,6 +131,8 @@ class MainActivity : Activity() {
         val avance = tarjeta(caja)
         barra = CatBar(this)
         poner(avance, barra, 0, dp(58))
+        tiempo = texto("", 12f, "#999999").apply { gravity = Gravity.END }
+        poner(avance, tiempo, 2)
         estado = texto("Preparando y buscando actualizaciones...", 14f, "#CCCCCC")
         poner(avance, estado)
         cancelar = boton("✕  Cancelar") { Descarga.cancelado = true; YoutubeDL.getInstance().destroyProcessById("job") }
@@ -376,6 +379,14 @@ class MainActivity : Activity() {
             cancelar.visibility = if (Descarga.activa) View.VISIBLE else View.GONE
             abrir.visibility = if (!Descarga.activa && ultimo != null) View.VISIBLE else View.GONE
             barra.corriendo = Descarga.activa
+            val s = Descarga.restante
+            tiempo.text = when {
+                !Descarga.activa -> ""
+                Descarga.progreso >= 100 -> "Procesando..."
+                s <= 0 -> "Calculando tiempo..."
+                s >= 3600 -> "Quedan ≈ %d h %02d min".format(s / 3600, s % 3600 / 60)
+                else -> "Quedan ≈ %d:%02d".format(s / 60, s % 60)
+            }
             if (!Descarga.activa && seccion != "convertir") previa.revisar(url.text.toString(), listo)
             if (Descarga.activa) {
                 barra.progress = Descarga.progreso
@@ -420,8 +431,8 @@ class MainActivity : Activity() {
 
     private fun preguntarSesion(sitio: String) {
         Ventana(this)
-            .setTitle("Video privado")
-            .setMessage("Este video es privado o requiere cuenta. ¿Quieres iniciar sesión para continuar? " +
+            .setTitle("Inicia sesión")
+            .setMessage("Este video es privado o puede requerir una cuenta. ¿Quieres iniciar sesión para continuar? " +
                 "Después presiona Descargar otra vez.")
             .setPositiveButton("Iniciar sesión") { _, _ ->
                 startActivity(Intent(this, LoginActivity::class.java).putExtra("sitio", sitio))

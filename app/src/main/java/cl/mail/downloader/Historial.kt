@@ -12,7 +12,10 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
 import android.text.TextUtils
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,6 +52,17 @@ object Historial {
         archivo(c).writeText(lista.toString())
     }
 
+    @Synchronized
+    fun eliminar(c: Context, entrada: JSONObject) {
+        val antes = leer(c)
+        val lista = JSONArray()
+        for (i in 0 until antes.length()) {
+            if (antes.getJSONObject(i).toString() != entrada.toString()) lista.put(antes.get(i))
+        }
+        File(entrada.optString("mini")).delete()
+        archivo(c).writeText(lista.toString())
+    }
+
     fun borrar(c: Context) {
         c.filesDir.listFiles()?.filter { it.name.startsWith("mini_") }?.forEach { it.delete() }
         archivo(c).delete()
@@ -70,18 +84,52 @@ class HistorialActivity : Activity() {
         maxLines = 1; ellipsize = TextUtils.TruncateAt.END
     }
 
+    // Deslizar hacia la derecha hace lo mismo que Volver
+    private val gestos by lazy {
+        GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                val dx = e2.x - (e1?.x ?: return false)
+                if (dx > 150 && dx > 2 * Math.abs(e2.y - e1.y)) finish()
+                return false
+            }
+        })
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        gestos.onTouchEvent(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun boton(t: String, accion: () -> Unit) = Button(this).apply {
+        text = t; isAllCaps = false; textSize = 13f; stateListAnimator = null
+        setTextColor(Color.WHITE); background = forma("#222222")
+        minHeight = 0; minimumHeight = 0
+        setPadding(dp(14), 0, dp(14), 0)
+        setOnClickListener { accion() }
+    }
+
+    private fun confirmar(titulo: String, mensaje: String, si: String, accion: () -> Unit) {
+        Ventana(this).setTitle(titulo).setMessage(mensaje)
+            .setPositiveButton(si) { _, _ -> accion(); pintar() }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
     private fun pintar() {
         val caja = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(28), dp(18), dp(28))
         }
-        caja.addView(Button(this).apply {
-            text = "‹  Volver"; isAllCaps = false; textSize = 15f
-            setTextColor(Color.WHITE); background = forma("#222222"); stateListAnimator = null
-            setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dp(120), dp(46)).apply { bottomMargin = dp(16) })
-        caja.addView(texto("Historial de descargas", 22f, "#FFFFFF"))
         val lista = Historial.leer(this)
+        val barra = LinearLayout(this)
+        barra.addView(boton("‹ Volver") { finish() }, LinearLayout.LayoutParams(-2, dp(32)))
+        barra.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        if (lista.length() > 0) barra.addView(boton("Borrar todo") {
+            confirmar("Borrar historial", "¿Seguro? Los archivos descargados no se eliminan.", "Borrar") {
+                Historial.borrar(this)
+            }
+        }, LinearLayout.LayoutParams(-2, dp(32)))
+        caja.addView(barra, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+        caja.addView(texto("Historial de descargas", 22f, "#FFFFFF"))
         if (lista.length() == 0) caja.addView(texto("Aún no hay descargas.", 15f, "#BBBBBB"))
         for (i in 0 until lista.length()) {
             val d = lista.getJSONObject(i)
@@ -100,7 +148,7 @@ class HistorialActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(72), dp(72)))
             val datos = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), 0, 0, 0)
+                setPadding(dp(12), 0, dp(24), 0)
             }
             val n = d.optString("nombre")
             datos.addView(texto(if (n.length > 25) n.take(25) + "..." else n, 17f, "#FFFFFF"))
@@ -121,17 +169,18 @@ class HistorialActivity : Activity() {
                 }
             })
             fila.addView(datos, LinearLayout.LayoutParams(0, -2, 1f))
-            caja.addView(fila, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+            val tarjeta = FrameLayout(this)
+            tarjeta.addView(fila, FrameLayout.LayoutParams(-1, -2))
+            tarjeta.addView(texto("✕", 16f, "#BBBBBB").apply {
+                gravity = Gravity.CENTER
+                contentDescription = "Eliminar del historial"
+                setOnClickListener {
+                    confirmar("Eliminar del historial", "¿Seguro que quieres eliminarlo? El archivo no se borra.",
+                        "Eliminar") { Historial.eliminar(this@HistorialActivity, d) }
+                }
+            }, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END))
+            caja.addView(tarjeta, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         }
-        if (lista.length() > 0) caja.addView(Button(this).apply {
-            text = "Borrar historial"; isAllCaps = false; background = forma("#222222")
-            setOnClickListener {
-                Ventana(this@HistorialActivity).setTitle("Borrar historial")
-                    .setMessage("Los archivos descargados no se eliminan.")
-                    .setPositiveButton("Borrar") { _, _ -> Historial.borrar(this@HistorialActivity); pintar() }
-                    .setNegativeButton("Cancelar", null).show()
-            }
-        }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(16) })
         setContentView(ScrollView(this).apply { background = fondo(context); addView(caja) })
     }
 

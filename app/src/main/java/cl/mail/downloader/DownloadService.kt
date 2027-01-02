@@ -15,6 +15,7 @@ object Descarga {
     @Volatile var activa = false
     @Volatile var cancelado = false
     @Volatile var progreso = 0
+    @Volatile var restante = -1L  // segundos
     @Volatile var numero = 0
     var mensaje = ""
     var uri: Uri? = null
@@ -22,7 +23,7 @@ object Descarga {
     var requiereSesion: String? = null
     var pendiente: Intent? = null  // espera que aceptes la marca de agua
 
-    fun empezar() { activa = true; cancelado = false; progreso = 0; uri = null; pendiente = null; requiereSesion = null }
+    fun empezar() { activa = true; cancelado = false; progreso = 0; restante = -1; uri = null; pendiente = null; requiereSesion = null }
 }
 
 class DownloadService : Service() {
@@ -77,7 +78,10 @@ class DownloadService : Service() {
                 }
                 val privado = !Descarga.cancelado && cuenta != null &&
                     Regex("private|protected|log ?in|cookies|authenticat|registered users|empty media response|not authorized|nsfw", RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
-                if (privado) {
+                // X responde "unavailable" en videos con restricción de edad si no hay sesión
+                val quizaCuenta = !Descarga.cancelado && cuenta == "x" && !File(filesDir, "x.txt").exists() &&
+                    e.message.orEmpty().contains("unavailable", ignoreCase = true)
+                if (privado || quizaCuenta) {
                     Descarga.requiereSesion = cuenta
                     terminar("Video privado o que requiere cuenta. Abre Mali para iniciar sesión.")
                 } else if (sinLimpia) {
@@ -146,7 +150,8 @@ class DownloadService : Service() {
         val cookies = cuenta?.let { File(filesDir, "$it.txt") }
         if (cookies?.exists() == true) pedido.addOption("--cookies", cookies.path)
 
-        YoutubeDL.getInstance().execute(pedido, "job") { p, _, _ ->
+        YoutubeDL.getInstance().execute(pedido, "job") { p, segundos, _ ->
+            Descarga.restante = segundos
             val nuevo = p.toInt().coerceIn(0, 100)
             if (nuevo != Descarga.progreso) {
                 Descarga.progreso = nuevo
